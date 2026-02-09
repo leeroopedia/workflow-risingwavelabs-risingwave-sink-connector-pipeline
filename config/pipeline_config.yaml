@@ -1,0 +1,86 @@
+# Sink Connector Pipeline Configuration
+# =======================================
+# This file defines the default pipeline parameters for connecting
+# RisingWave streaming sources to downstream sink systems.
+
+risingwave:
+  host: "localhost"
+  port: 4566
+  database: "dev"
+  user: "root"
+
+# Source configuration
+source:
+  # Default connector type: kafka, pulsar, kinesis, datagen
+  connector: "datagen"
+  # Kafka-specific defaults
+  kafka:
+    bootstrap_server: "message_queue:29092"
+    topic: "events"
+    scan_startup_mode: "earliest"
+    format: "PLAIN"
+    encode: "JSON"
+  # Datagen defaults (for testing)
+  datagen:
+    rows_per_second: 10
+    sequence_start: 1
+    sequence_end: 1000
+
+# Sink connector configurations
+sinks:
+  # PostgreSQL via JDBC connector
+  postgres:
+    connector: "jdbc"
+    jdbc_url: "jdbc:postgresql://postgres:5432/mydb"
+    user: "myuser"
+    password: "123456"
+    type: "upsert"  # upsert or append-only
+
+  # MySQL via JDBC connector
+  mysql:
+    connector: "jdbc"
+    jdbc_url: "jdbc:mysql://mysql:3306/mydb"
+    user: "root"
+    password: "123456"
+    type: "upsert"
+
+  # Elasticsearch
+  elasticsearch:
+    connector: "elasticsearch"
+    url: "http://elasticsearch:9200"
+    username: "elastic"
+    password: "risingwave"
+    type: "upsert"
+
+  # Redis
+  redis:
+    connector: "redis"
+    url: "redis://redis:6379/"
+    type: "append-only"
+    encode: "JSON"  # JSON or TEMPLATE
+
+  # ClickHouse
+  clickhouse:
+    connector: "clickhouse"
+    url: "http://clickhouse-server:8123"
+    user: "default"
+    password: "default"
+    database: "default"
+    type: "append-only"
+
+  # Kafka (output)
+  kafka:
+    connector: "kafka"
+    bootstrap_server: "message_queue:29092"
+    type: "append-only"
+    format: "PLAIN"
+    encode: "JSON"
+
+# Pipeline settings
+pipeline:
+  # Wait time (seconds) after docker compose up for services to be ready
+  service_startup_wait: 40
+  # Wait time (seconds) between SQL steps
+  step_interval: 10
+  # Sink decoupling (set to false for strict consistency)
+  sink_decouple: false

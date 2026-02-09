@@ -1,0 +1,73 @@
+# Docker Compose for the Sink Connector Pipeline
+#
+# This brings up RisingWave (standalone mode) alongside a PostgreSQL
+# target database. Swap or add services for other target systems
+# (Elasticsearch, Redis, ClickHouse, etc.).
+#
+# Usage:
+#   docker compose -f docker/docker-compose.yml up -d
+
+services:
+  # ---------------------------------------------------------------
+  # RisingWave (standalone mode)
+  # ---------------------------------------------------------------
+  risingwave:
+    image: risingwavelabs/risingwave:v2.3.0-rc.2
+    command: "standalone --meta-opts \"--listen-addr 0.0.0.0:5690 --advertise-addr 0.0.0.0:5690 --dashboard-host 0.0.0.0:5691 --backend mem --state-store hummock+minio://hummockadmin:hummockadmin@minio:9301/hummock001 --data-directory hummock_001 --config-path /risingwave.toml\" --compute-opts \"--config-path /risingwave.toml --listen-addr 0.0.0.0:5688 --advertise-addr 0.0.0.0:5688 --total-memory-bytes 2147483648 --parallelism 4\" --frontend-opts \"--listen-addr 0.0.0.0:4566 --advertise-addr 0.0.0.0:4566 --config-path /risingwave.toml\" --compactor-opts \"--listen-addr 0.0.0.0:6660 --advertise-addr 0.0.0.0:6660 --config-path /risingwave.toml\""
+    ports:
+      - "4566:4566"   # Frontend (SQL)
+      - "5690:5690"   # Meta
+      - "5691:5691"   # Dashboard
+    depends_on:
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'cat < /dev/null > /dev/tcp/127.0.0.1/4566'"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # ---------------------------------------------------------------
+  # MinIO (object storage for RisingWave state store)
+  # ---------------------------------------------------------------
+  minio:
+    image: quay.io/minio/minio:latest
+    entrypoint: |
+      /bin/sh -c "
+      /usr/bin/docker-entrypoint.sh \"$$@\" &
+      sleep 2;
+      /usr/bin/mc alias set myminio http://localhost:9301 hummockadmin hummockadmin;
+      /usr/bin/mc mb myminio/hummock001 --ignore-existing;
+      wait
+      "
+    command: ["server", "--address", "0.0.0.0:9301", "--console-address", "0.0.0.0:9400", "/data"]
+    environment:
+      MINIO_ROOT_USER: hummockadmin
+      MINIO_ROOT_PASSWORD: hummockadmin
+    ports:
+      - "9301:9301"
+      - "9400:9400"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'cat < /dev/null > /dev/tcp/127.0.0.1/9301'"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  # ---------------------------------------------------------------
+  # PostgreSQL target database (example sink target)
+  # ---------------------------------------------------------------
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: myuser
+      POSTGRES_PASSWORD: "123456"
+      POSTGRES_DB: mydb
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U myuser -d mydb"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    volumes:
+      - ./init-target.sql:/docker-entrypoint-initdb.d/init-target.sql
